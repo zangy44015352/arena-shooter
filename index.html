@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>工業競技場射擊 — 專題完整版</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #131a26;
+    --border: #263347;
+    --text: #e6edf7;
+    --muted: #8fa3bf;
+    --accent: #38bdf8;
+    --accent2: #f59e0b;
+    --danger: #ef4444;
+    --ok: #22c55e;
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+    overflow: hidden;
+  }
+  .app {
+    display: flex; flex-direction: column; width: 100%; height: 100%;
+  }
+  .hud {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--border);
+    z-index: 10; font-size: 13px;
+  }
+  .hud-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pill {
+    background: #0d131d; border: 1px solid var(--border); border-radius: 999px;
+    padding: 4px 10px; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.state-PLAYING { background: var(--ok); }
+  .dot.state-PAUSED { background: var(--accent2); }
+  .dot.state-UPGRADE { background: var(--accent); }
+  .dot.state-GAMEOVER { background: var(--danger); }
+  button {
+    background: #1a2536; color: var(--text); border: 1px solid #324663;
+    border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button:hover { background: #24334b; border-color: var(--accent); }
+  button.primary { background: #0284c7; border-color: #38bdf8; color: #fff; font-weight: 600; }
+  button.primary:hover { background: #0369a1; }
+  .stage-wrap {
+    position: relative; flex: 1; width: 100%; height: 100%; overflow: hidden;
+    background: radial-gradient(circle at center, #141c2b 0%, #090d14 100%);
+  }
+  canvas {
+    display: block; width: 100%; height: 100%; touch-action: none; outline: none;
+  }
+  .overlay {
+    position: absolute; inset: 0; display: none; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px;
+    background: rgba(7, 11, 18, 0.78); backdrop-filter: blur(4px); z-index: 20; padding: 20px;
+    text-align: center; pointer-events: none;
+  }
+  .overlay.show { display: flex; pointer-events: auto; }
+  .card-box {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 22px 26px; max-width: 680px; width: 100%; box-shadow: 0 18px 50px rgba(0,0,0,0.5);
+  }
+  .cards-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 12px;
+  }
+  .upgrade-card {
+    background: #0e1522; border: 1px solid #2b3c57; border-radius: 12px; padding: 14px;
+    text-align: left; display: flex; flex-direction: column; gap: 6px;
+  }
+  .upgrade-card:hover { border-color: var(--accent2); transform: translateY(-2px); }
+  .stats-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px;
+    margin: 12px 0; text-align: left;
+  }
+  .stat-item {
+    background: #0e1522; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+  }
+  .stat-item .k { font-size: 11px; color: var(--muted); }
+  .stat-item .v { font-size: 16px; font-weight: 700; margin-top: 2px; }
+  .muted { color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .key-lights { display: inline-flex; gap: 3px; font-family: monospace; font-size: 11px; }
+  .key-lights span {
+    padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted);
+  }
+  .key-lights span.active { background: var(--accent); color: #06101a; border-color: var(--accent); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="hud">
+    <div class="hud-group">
+      <div class="pill"><span id="stateDot" class="dot"></span><span id="stateLabel">START</span></div>
+      <div class="pill">分數 <strong id="hudScore">0</strong></div>
+      <div class="pill">最高 <strong id="hudBest">0</strong></div>
+      <div class="pill">波次 <strong id="hudWave">1</strong></div>
+      <div class="pill">HP <strong id="hudHp">100</strong></div>
+      <div class="pill">武器 <strong id="hudWeapon">步槍 [1]</strong></div>
+      <div class="pill">
+        <div class="key-lights">
+          <span id="kW">W</span><span id="kA">A</span><span id="kS">S</span><span id="kD">D</span>
+        </div>
+      </div>
+    </div>
+    <div class="hud-group">
+      <button id="btnWeapon">切換武器 (Q)</button>
+      <button id="btnAutoAim">自動瞄準：關</button>
+      <button id="btnPause">暫停 (P)</button>
+      <button id="btnRestart">重開 (R)</button>
+      <button id="btnMute">音效：開</button>
+      <button id="btnJson">匯出 JSON</button>
+      <button id="btnCsv">匯出 CSV</button>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <canvas id="gameCanvas" tabindex="0"></canvas>
+
+    <div id="overlayStart" class="overlay show">
+      <div class="card-box">
+        <h2 style="margin:0 0 6px;">工業競技場射擊 — 專題完整版</h2>
+        <p class="muted">
+          操作：<b>WASD / 方向鍵</b> 走位（或左下角虛擬搖桿）、<b>滑鼠瞄準＋左鍵／空白鍵</b>射擊、<b>1 / 2 / Q</b> 切換步槍與霰彈、<b>P</b> 暫停、<b>R</b> 重開。<br/>
+          手機裝置預設開啟自動瞄準，可隨時按上方按鈕切換；內建焦點與 IME 防呆、波次三選一強化卡，以及戰鬥遙測 JSON / CSV 匯出。
+        </p>
+        <div style="margin-top:14px;">
+          <button id="btnStart" class="primary" style="padding:10px 24px;font-size:15px;">開始對局</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="overlayUpgrade" class="overlay">
+      <div class="card-box">
+        <h3 style="margin:0;">波次清除！選擇一項強化</h3>
+        <div id="upgradeCards" class="cards-grid"></div>
+      </div>
+    </div>
+
+    <div id="overlayPause" class="overlay">
+      <div class="card-box">
+        <h3 style="margin:0 0 6px;">遊戲已暫停</h3>
+        <p class="muted">按 P 或點擊繼續回到戰場。</p>
+        <div style="display:flex;gap:10px;justify-content:center;margin-top:12px;">
+          <button id="btnResume" class="primary">繼續遊戲</button>
+          <button id="btnPauseRestart">重新開始</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="overlayGameOver" class="overlay">
+      <div class="card-box">
+        <h2 style="margin:0 0 6px;color:#f87171;">對局結束</h2>
+        <div id="endStats" class="stats-grid"></div>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px;">
+          <button id="btnRetry" class="primary">再玩一次 (R)</button>
+          <button id="btnEndJson">匯出 JSON</button>
+          <button id="btnEndCsv">匯出 CSV</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+
+  const STORAGE_BEST = 'arena_shooter_best_v1';
+  const stateDot = document.getElementById('stateDot');
+  const stateLabel = document.getElementById('stateLabel');
+  const hudScore = document.getElementById('hudScore');
+  const hudBest = document.getElementById('hudBest');
+  const hudWave = document.getElementById('hudWave');
+  const hudHp = document.getElementById('hudHp');
+  const hudWeapon = document.getElementById('hudWeapon');
+  const btnAutoAim = document.getElementById('btnAutoAim');
+
+  const overlays = {
+    START: document.getElementById('overlayStart'),
+    UPGRADE: document.getElementById('overlayUpgrade'),
+    PAUSED: document.getElementById('overlayPause'),
+    GAMEOVER: document.getElementById('overlayGameOver'),
+  };
+
+  const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+
+  let state = 'START';
+  let width = 1280, height = 720, dpr = 1;
+  let lastTime = 0, shake = 0, mute = false, autoAim = isTouchDevice;
+  let audioCtx = null;
+
+  const keys = { w: false, a: false, s: false, d: false, space: false };
+  const mouse = { x: 640, y: 360, down: false, active: false };
+  const joy = { active: false, id: null, baseX: 110, baseY: 0, knobX: 110, knobY: 0, dx: 0, dy: 0, radius: 52 };
+
+  const weapons = {
+    rifle: { name: '步槍 [1]', fireRate: 0.13, speed: 780, damage: 22, pellets: 1, spread: 0.04, knockback: 140, color: '#38bdf8' },
+    shotgun: { name: '霰彈 [2]', fireRate: 0.55, speed: 650, damage: 15, pellets: 6, spread: 0.34, knockback: 260, color: '#fbbf24' },
+  };
+
+  const player = {
+    x: 640, y: 360, r: 18, hp: 100, maxHp: 100, speed: 260,
+    angle: 0, recoil: 0, fireCooldown: 0, invuln: 0, walkPhase: 0,
+    weaponKey: 'rifle', fireRateMult: 1, damageMult: 1, pierce: 0,
+  };
+
+  let bullets = [], enemies = [], particles = [], casings = [], popups = [], warnings = [];
+  let wave = 1, waveToSpawn = 0, spawnTimer = 0, score = 0;
+  let bestScore = Number(localStorage.getItem(STORAGE_BEST) || 0);
+
+  const telemetry = {
+    shotsFired: 0, shotsHit: 0, damageDealt: 0, kills: 0,
+    damageTaken: 0, survivalSec: 0, weaponSwitches: 0, upgradesPicked: [],
+  };
+
+  function syncAutoAimLabel() {
+    btnAutoAim.textContent = `自動瞄準：${autoAim ? '開' : '關'}`;
+  }
+
+  function ensureAudio() {
+    if (mute) return;
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  }
+
+  function playTone(freq, dur, type = 'square', vol = 0.05) {
+    if (mute || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + dur);
+  }
+
+  function resize() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = Math.max(320, rect.width);
+    height = Math.max(240, rect.height);
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    joy.baseX = 105;
+    joy.baseY = height - 105;
+    if (!joy.active) { joy.knobX = joy.baseX; joy.knobY = joy.baseY; }
+  }
+
+  function setState(next) {
+    state = next;
+    stateLabel.textContent = next;
+    stateDot.className = 'dot state-' + next;
+    Object.entries(overlays).forEach(([k, el]) => el.classList.toggle('show', k === next));
+    if (next === 'PLAYING') {
+      canvas.focus({ preventScroll: true });
+    }
+  }
+
+  function clearKeys() {
+    keys.w = keys.a = keys.s = keys.d = keys.space = false;
+    mouse.down = false;
+    joy.active = false; joy.id = null; joy.dx = 0; joy.dy = 0;
+    joy.knobX = joy.baseX; joy.knobY = joy.baseY;
+    syncKeyLights();
+  }
+
+  function syncKeyLights() {
+    document.getElementById('kW').classList.toggle('active', keys.w);
+    document.getElementById('kA').classList.toggle('active', keys.a);
+    document.getElementById('kS').classList.toggle('active', keys.s);
+    document.getElementById('kD').classList.toggle('active', keys.d);
+  }
+
+  function switchWeapon(key) {
+    if (!weapons[key] || player.weaponKey === key) return;
+    player.weaponKey = key;
+    telemetry.weaponSwitches++;
+    hudWeapon.textContent = weapons[key].name;
+  }
+
+  function resetGame() {
+    player.x = width / 2; player.y = height / 2;
+    player.hp = 100; player.maxHp = 100; player.speed = 260;
+    player.recoil = 0; player.fireCooldown = 0; player.invuln = 0;
+    player.weaponKey = 'rifle'; player.fireRateMult = 1; player.damageMult = 1; player.pierce = 0;
+    bullets = []; enemies = []; particles = []; casings = []; popups = []; warnings = [];
+    score = 0; wave = 1; shake = 0;
+    Object.assign(telemetry, {
+      shotsFired: 0, shotsHit: 0, damageDealt: 0, kills: 0,
+      damageTaken: 0, survivalSec: 0, weaponSwitches: 0, upgradesPicked: [],
+    });
+    startWave(1);
+    updateHud();
+    setState('PLAYING');
+  }
+
+  function startWave(w) {
+    wave = w;
+    waveToSpawn = 6 + w * 4;
+    spawnTimer = 0.4;
+    hudWave.textContent = wave;
+  }
+
+  function spawnWarning() {
+    const margin = 36;
+    const side = Math.floor(Math.random() * 4);
+    let x = margin, y = margin;
+    if (side === 0) { x = Math.random() * width; y = margin; }
+    else if (side === 1) { x = width - margin; y = Math.random() * height; }
+    else if (side === 2) { x = Math.random() * width; y = height - margin; }
+    else { x = margin; y = Math.random() * height; }
+
+    const roll = Math.random();
+    const type = roll < 0.55 ? 'slime' : (roll < 0.85 ? 'bot' : 'hex');
+    warnings.push({ x, y, t: 0.9, type });
+  }
+
+  function createEnemy(type, x, y) {
+    const scale = 1 + (wave - 1) * 0.14;
+    if (type === 'slime') return { type, x, y, r: 16, hp: 45 * scale, speed: 115, dmg: 12, score: 100, flash: 0, vx: 0, vy: 0 };
+    if (type === 'bot') return { type, x, y, r: 18, hp: 70 * scale, speed: 155, dmg: 16, score: 180, flash: 0, vx: 0, vy: 0 };
+    return { type: 'hex', x, y, r: 24, hp: 150 * scale, speed: 78, dmg: 24, score: 350, flash: 0, vx: 0, vy: 0 };
+  }
+
+  function fireWeapon() {
+    const w = weapons[player.weaponKey];
+    player.fireCooldown = w.fireRate / player.fireRateMult;
+    player.recoil = 8;
+    shake = Math.max(shake, player.weaponKey === 'shotgun' ? 7 : 3);
+    ensureAudio();
+    playTone(player.weaponKey === 'shotgun' ? 140 : 420, 0.07, 'sawtooth', 0.045);
+
+    const muzzleDist = 28;
+    const mx = player.x + Math.cos(player.angle) * muzzleDist;
+    const my = player.y + Math.sin(player.angle) * muzzleDist;
+
+    for (let i = 0; i < w.pellets; i++) {
+      const spread = (Math.random() - 0.5) * w.spread;
+      const a = player.angle + spread;
+      bullets.push({
+        x: mx, y: my,
+        vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed,
+        dmg: w.damage * player.damageMult,
+        knockback: w.knockback,
+        pierce: player.pierce,
+        hitIds: new Set(),
+        life: 1.1,
+        color: w.color,
+      });
+      telemetry.shotsFired++;
+    }
+
+    const ejectAngle = player.angle + Math.PI / 2 + (Math.random() - 0.5) * 0.4;
+    casings.push({
+      x: player.x + Math.cos(player.angle) * 10,
+      y: player.y + Math.sin(player.angle) * 10,
+      vx: Math.cos(ejectAngle) * 110, vy: Math.sin(ejectAngle) * 110,
+      life: 0.55, rot: Math.random() * Math.PI * 2,
+    });
+  }
+
+  function addPopup(x, y, text, color = '#fff') {
+    popups.push({ x, y, text, color, life: 0.7 });
+  }
+
+  function addParticles(x, y, color, count = 8) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 60 + Math.random() * 180;
+      particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: 0.35 + Math.random() * 0.25, color });
+    }
+  }
+
+  function openUpgradeChoices() {
+    const pool = [
+      { id: 'rof', title: '輕量槍機', desc: '射速 +22%', apply: () => { player.fireRateMult *= 1.22; } },
+      { id: 'dmg', title: '高壓彈藥', desc: '傷害 +25%', apply: () => { player.damageMult *= 1.25; } },
+      { id: 'spd', title: '戰術靴', desc: '移動速度 +18%', apply: () => { player.speed *= 1.18; } },
+      { id: 'pierce', title: '穿甲彈芯', desc: '子彈穿透 +1', apply: () => { player.pierce += 1; } },
+      { id: 'heal', title: '野戰急救', desc: '回復 40 HP 與上限 +10', apply: () => { player.maxHp += 10; player.hp = Math.min(player.maxHp, player.hp + 40); } },
+    ];
+    const picks = pool.sort(() => Math.random() - 0.5).slice(0, 3);
+    const wrap = document.getElementById('upgradeCards');
+    wrap.innerHTML = '';
+    picks.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.className = 'upgrade-card';
+      btn.innerHTML = `<strong>${p.title}</strong><span class="muted">${p.desc}</span>`;
+      btn.onclick = () => {
+        p.apply();
+        telemetry.upgradesPicked.push(p.title);
+        startWave(wave + 1);
+        updateHud();
+        setState('PLAYING');
+      };
+      wrap.appendChild(btn);
+    });
+    setState('UPGRADE');
+  }
+
+  function findNearestEnemy() {
+    let best = null, bestD = Infinity;
+    for (const e of enemies) {
+      const d = Math.hypot(e.x - player.x, e.y - player.y);
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    return best;
+  }
+
+  function update(dt) {
+    if (state !== 'PLAYING') return;
+    telemetry.survivalSec += dt;
+
+    let mx = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+    let my = (keys.s ? 1 : 0) -
